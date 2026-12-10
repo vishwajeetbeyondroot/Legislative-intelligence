@@ -31,8 +31,8 @@ def parse_bill(text: str, source_name: str = "bill") -> Document:
         raise ValueError(f"{source_name}: BILL_ID must use lowercase letters, numbers, and hyphens")
     if not VERSION_RE.match(meta["VERSION"]):
         raise ValueError(f"{source_name}: VERSION must use lowercase letters and numbers")
-    if not DATE_RE.match(meta["PUBLISHED"]):
-        raise ValueError(f"{source_name}: PUBLISHED must be YYYY-MM-DD")
+    if meta["PUBLISHED"] != "Unknown" and not DATE_RE.fullmatch(meta["PUBLISHED"]):
+        raise ValueError(f"{source_name}: PUBLISHED must be YYYY-MM-DD or Unknown")
 
     sections: list[Section] = []
     current: tuple[str, str] | None = None

@@ -164,10 +164,14 @@ def ingest_public_bill(
     number: int,
     versions: list[str] | None = None,
     require_comparison: bool = False,
+    documents: list[Document] | None = None,
 ) -> tuple[str, list[str]]:
     from src.govinfo import fetch_bill, render_store_text
 
-    documents, notes = fetch_bill(congress, kind, number, extra_versions=versions)
+    if documents is None:
+        documents, notes = fetch_bill(congress, kind, number, extra_versions=versions)
+    else:
+        notes = []
     if not documents:
         detail = " ".join(notes) or "GovInfo returned no bill text."
         raise ValueError(detail)

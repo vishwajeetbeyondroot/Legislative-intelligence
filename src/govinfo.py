@@ -86,6 +86,7 @@ def fetch_bill(
     kind: str,
     number: int,
     extra_versions: list[str] | None = None,
+    only_versions: list[str] | None = None,
 ) -> tuple[list[Document], list[str]]:
     kind = kind.lower().strip()
     if not re.fullmatch(r"[a-z]+", kind):
@@ -100,7 +101,7 @@ def fetch_bill(
         candidates = SENATE_VERSIONS
     else:
         candidates = tuple(LABELS)
-    version_specs = [(version, LABELS[version]) for version in candidates]
+    version_specs = [(version, LABELS.get(version, version.upper())) for version in (only_versions or candidates)]
     known = {version for version, _label in version_specs}
     for version in extra_versions or []:
         cleaned = version.lower().strip()

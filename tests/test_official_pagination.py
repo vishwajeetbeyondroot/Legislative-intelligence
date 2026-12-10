@@ -5,6 +5,15 @@ from src.official import search_official_bills
 
 
 class PublicSearchPaginationTests(unittest.TestCase):
+    def test_bill_verification_fetches_only_requested_versions(self):
+        from src.govinfo import fetch_bill
+
+        with patch("src.govinfo._load_version", return_value=None) as load:
+            fetch_bill(119, "hr", 6310, only_versions=["ih", "eh"])
+
+        self.assertEqual({call.args[1] for call in load.call_args_list}, {"ih", "eh"})
+        self.assertEqual(load.call_count, 2)
+
     def test_revised_package_is_visible_without_introduction_in_search_page(self):
         payload = {
             "resultSet": [

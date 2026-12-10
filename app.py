@@ -1,9 +1,12 @@
 import html
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import streamlit as st
 
 from src import pipeline, store
+from src.compare import compare_documents
+from src.govinfo import fetch_bill
 from src.llm import configured, model_name
 from src.official import search_official_bills
 from src.pdf import text_to_pdf
@@ -152,6 +155,19 @@ def render_source_button(label: str, section_id: str, quote: str, bill_id: str, 
     st.button(label, key=key, on_click=set_focus, args=(section_id, quote, bill_id))
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def changed_bill_versions(congress: int, kind: str, number: int, versions: tuple[str, ...]):
+    introduced = "is" if kind.startswith("s") else "ih"
+    candidates = list(dict.fromkeys((introduced, *versions)))
+    documents, notes = fetch_bill(congress, kind, number, only_versions=candidates)
+    ordered = sorted(documents, key=lambda item: (item.published, item.version))
+    changed = any(
+        compare_documents(ordered[index], ordered[index + 1])["substantive_changes"]
+        for index in range(len(ordered) - 1)
+    )
+    return ordered if changed else [], notes
+
+
 def render_comparison_section(section: dict, bill_id: str, key_prefix: str) -> None:
     st.markdown(f"**Section {section['section_id']} · {section['heading']}** · {section['status']}")
     left, right = st.columns(2)
@@ -192,7 +208,7 @@ def render_official_search(connection) -> None:
             revised_only = st.checkbox(
                 "Only bills with a published revised version",
                 value=True,
-                help="Shows bills with a post-introduction version. An earlier version and substantive text changes are verified when you load a bill.",
+                help="Downloads official versions and shows only bills with substantive text changes.",
             )
         with congress_col:
             congress = st.number_input(
@@ -203,9 +219,38 @@ def render_official_search(connection) -> None:
     if submitted:
         with st.spinner("Searching official GovInfo bill packages"):
             try:
-                st.session_state.official_results = search_official_bills(
+                candidates = search_official_bills(
                     query, int(congress), revised_only=revised_only
                 )
+                if revised_only:
+                    verified = []
+                    with ThreadPoolExecutor(max_workers=3) as pool:
+                        jobs = {
+                            pool.submit(
+                                changed_bill_versions,
+                                item["congress"], item["kind"], item["number"],
+                                tuple(item["versions"]),
+                            ): item
+                            for item in candidates
+                        }
+                        for future in as_completed(jobs):
+                            try:
+                                documents, _notes = future.result()
+                            except Exception:
+                                continue
+                            if documents:
+                                item = jobs[future].copy()
+                                item["_documents"] = documents
+                                item["versions"] = [document.version for document in documents]
+                                verified.append(item)
+                    candidate_order = {
+                        (item["kind"], item["number"]): index
+                        for index, item in enumerate(candidates)
+                    }
+                    verified.sort(key=lambda item: candidate_order[(item["kind"], item["number"])])
+                    st.session_state.official_results = verified
+                else:
+                    st.session_state.official_results = candidates
                 st.session_state.official_error = ""
             except ValueError as exc:
                 st.session_state.official_results = []
@@ -240,6 +285,7 @@ def render_official_search(connection) -> None:
                             result["number"],
                             versions=result["versions"],
                             require_comparison=True,
+                            documents=result.get("_documents"),
                         )
                     except Exception as exc:
                         st.error(str(exc))

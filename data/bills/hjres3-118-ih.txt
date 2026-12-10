@@ -1,0 +1,19 @@
+BILL_ID: hjres3-118
+TITLE: 118TH CONGRESS
+VERSION: ih
+VERSION_LABEL: Uploaded PDF
+JURISDICTION: Uploaded file
+PUBLISHED: 2026-12-10
+SOURCE_URL: 
+STATUS: Preprocessed PDF
+SAMPLE: false
+NOTICE: Preprocessed from BILLS-118hjres3ih.pdf. Sections were taken from the extracted PDF text.
+
+SECTION 1. Part 1.
+IA 118TH CONGRESS 1ST SESSION H. J. RES. 3 Proposing an amendment to the Constitution of the United States to limit the number of terms that a Member of Congress may serve. IN THE HOUSE OF REPRESENTATIVES JANUARY 9, 2023 Mr. FALLON submitted the following joint resolution; which was referred to the Committee on the Judiciary JOINT RESOLUTION Proposing an amendment to the Constitution of the United States to limit the number of terms that a Member of Congress may serve. Resolved by the Senate and House of Representatives 1 of the United States of America in Congress assembled2 (two-thirds of each House concurring therein), That the fol-3 lowing article is proposed as an amendment to the Con-4 stitution of the United States, which shall be valid to all 5 intents and purposes as part of the Constitution when 6 ratified by the legislatures of three-fourths of the several 7 States within seven years after the date of its submission 8 for ratification: 9 VerDate Sep 11 2014 06:29 Jan 10, 2023 Jkt 039200 PO 00000 Frm 00001 Fmt 6652
+
+SECTION 2. Part 2.
+Sfmt 6201 E:\BILLS\HJ3.IH HJ3pbinns on DSKJLVW7X2PROD with $$_JOB 2 •HJ 3 IH ‘‘ARTICLE — 1 ‘‘SECTION 1. No person who has served six terms as 2 a Representative shall be eligible for election to the House 3 of Representatives. For purposes of this section, the elec-4 tion of a person to fill a vacancy in the House of Rep-5 resentatives shall be included as one term in determining 6 the number of terms that such person has served as a Rep-7 resentative if the person fills the vacancy for more than 8 one year. 9 ‘‘SECTION 2. No person who has served two terms 10 as a Senator shall be eligible for election or appointment 11 to the Senate. For purposes of this section, the election 12 or appointment of a person to fill a vacancy in the Senate 13 shall be included as one term in determining the number 14 of terms that such person has served as a Senator if the 15 person fills the vacancy for more than three years. 16 ‘‘SECTION 3. No term beginning before
+
+SECTION 3. Part 3.
+the date of 17 the ratification of this article shall be taken into account 18 in determining eligibility for election or appointment under 19 this article.’’. 20 Æ VerDate Sep 11 2014 06:29 Jan 10, 2023 Jkt 039200 PO 00000 Frm 00002 Fmt 6652 Sfmt 6301 E:\BILLS\HJ3.IH HJ3pbinns on DSKJLVW7X2PROD with $$_JOB

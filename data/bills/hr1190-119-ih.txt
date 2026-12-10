@@ -1,0 +1,16 @@
+BILL_ID: hr1190-119
+TITLE: Expanding Access to Capital for Rural Job Creators Act
+VERSION: ih
+VERSION_LABEL: Introduced in House
+JURISDICTION: US Federal
+PUBLISHED: 2025-02-11
+SOURCE_URL: https://www.govinfo.gov/app/details/BILLS-119hr1190ih
+STATUS: Introduced in House
+SAMPLE: false
+NOTICE: Official title: To amend the Securities Exchange Act of 1934 to expand access to capital for rural-area small businesses, and for other purposes. Retrieved from GovInfo package BILLS-119hr1190ih.
+
+SECTION 1. Short title.
+This Act may be cited as the "Expanding Access to Capital for Rural Job Creators Act".
+
+SECTION 2. Access to capital for rural-area small businesses.
+Section 4(j) of the Securities Exchange Act of 1934 (15 U.S.C. 78d(j)) is amended— (1) in paragraph (4)(C), by inserting "rural-area small businesses," after "women-owned small businesses,"; and (2) in paragraph (6)(B)(iii), by inserting "rural-area small businesses," after "women-owned small businesses,".

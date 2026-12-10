@@ -1,0 +1,16 @@
+BILL_ID: hr2140-119
+TITLE: Diesel Emissions Reduction Act of 2025
+VERSION: ih
+VERSION_LABEL: Introduced in House
+JURISDICTION: US Federal
+PUBLISHED: 2025-03-14
+SOURCE_URL: https://www.govinfo.gov/app/details/BILLS-119hr2140ih
+STATUS: Introduced in House
+SAMPLE: false
+NOTICE: Official title: To amend the Energy Policy Act of 2005 to reauthorize the diesel emissions reduction program. Retrieved from GovInfo package BILLS-119hr2140ih.
+
+SECTION 1. Short title.
+This Act may be cited as the "Diesel Emissions Reduction Act of 2025".
+
+SECTION 2. Reauthorization of diesel emissions reduction act.
+Section 797(a) of the Energy Policy Act of 2005 (42 U.S.C. 16137(a)) is amended by striking "2024" and inserting "2029".

@@ -1,0 +1,25 @@
+BILL_ID: hr77-119
+TITLE: Sample Legislative Data Publication Act
+VERSION: ih
+VERSION_LABEL: Introduced
+JURISDICTION: US Federal
+PUBLISHED: 2026-03-01
+SOURCE_URL: https://www.govinfo.gov/app/collection/bills
+STATUS: Proposed sample
+SAMPLE: true
+NOTICE: Fictional sample for this proof of concept. Not an official bill and not enacted law.
+
+SECTION 1. Short title.
+This Act may be cited as the "Sample Legislative Data Publication Act".
+
+SECTION 2. Purpose.
+The purpose of this Act is to require public publication of bill text in XML.
+
+SECTION 3. Publication duty.
+The Librarian shall publish each bill version in XML within 5 days after introduction.
+
+SECTION 4. File contents.
+The published file shall include the bill identifier, the version, the publication date, and the section identifiers.
+
+SECTION 5. Public access.
+The Librarian shall make each published file available without a fee.

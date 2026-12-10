@@ -1,0 +1,31 @@
+BILL_ID: hr4100-119
+TITLE: Sample Federal Reporting Modernization Act
+VERSION: rh
+VERSION_LABEL: Reported
+JURISDICTION: US Federal
+PUBLISHED: 2026-03-04
+SOURCE_URL: https://www.govinfo.gov/app/collection/bills
+STATUS: Proposed sample
+SAMPLE: true
+NOTICE: Fictional sample for this proof of concept. Not an official bill and not enacted law.
+
+SECTION 1. Short title.
+This Act may be cited as the "Sample Federal Reporting Modernization Act".
+
+SECTION 2. Findings and purpose.
+Congress finds that delayed program reports make oversight harder. The purpose of this Act is to require covered agencies to report program results to the Director on a quarterly schedule.
+
+SECTION 3. Definitions.
+In this Act, the term "covered agency" means an executive agency with a program listed by the Director. The term "Director" means the Director of the Office of Management and Budget. The term "program result" means a measured outcome of a listed program.
+
+SECTION 4(a). Report submission.
+Each covered agency shall submit a report on program results to the Director.
+
+SECTION 4(b). Reporting frequency.
+Reports shall be submitted quarterly to the Director.
+
+SECTION 5. Effective date.
+The requirements of this Act shall take effect 12 months after the date of enactment.
+
+SECTION 7. Regulations.
+The Director may issue regulations to carry out this Act within 180 days after the date of enactment.

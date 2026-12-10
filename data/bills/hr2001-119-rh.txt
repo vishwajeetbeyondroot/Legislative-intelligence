@@ -1,0 +1,16 @@
+BILL_ID: hr2001-119
+TITLE: Action for Dental Health Act
+VERSION: rh
+VERSION_LABEL: Reported in House
+JURISDICTION: US Federal
+PUBLISHED: 2026-07-02
+SOURCE_URL: https://www.govinfo.gov/app/details/BILLS-119hr2001rh
+STATUS: Reported in House
+SAMPLE: false
+NOTICE: Official title: To amend the Public Health Service Act to reauthorize a grant program for addressing dental workforce needs. Retrieved from GovInfo package BILLS-119hr2001rh.
+
+SECTION 1. Short title.
+This Act may be cited as the "Action for Dental Health Act".
+
+SECTION 2. Action for Dental Health.
+Section 340G(f) of the Public Health Service Act (42 U.S.C. 256g(f)) is amended by striking "$13,903,000 for each of fiscal years 2019 through 2023" and inserting "$15,000,000 for each of fiscal years 2026 through 2030, to remain available until expended".

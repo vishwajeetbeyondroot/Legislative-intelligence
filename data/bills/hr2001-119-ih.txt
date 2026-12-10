@@ -1,0 +1,13 @@
+BILL_ID: hr2001-119
+TITLE: To amend the Public Health Service Act to reauthorize a grant program for addressing dental workforce needs.
+VERSION: ih
+VERSION_LABEL: Introduced in House
+JURISDICTION: US Federal
+PUBLISHED: 2025-03-10
+SOURCE_URL: https://www.govinfo.gov/app/details/BILLS-119hr2001ih
+STATUS: Introduced in House
+SAMPLE: false
+NOTICE: Official title: To amend the Public Health Service Act to reauthorize a grant program for addressing dental workforce needs. Retrieved from GovInfo package BILLS-119hr2001ih.
+
+SECTION 1. Action for Dental Health.
+Section 340G(f) of the Public Health Service Act (42 U.S.C. 256g(f)) is amended by striking "$13,903,000 for each of fiscal years 2019 through 2023" and inserting "$15,000,000 for each of fiscal years 2026 through 2030, to remain available until expended".

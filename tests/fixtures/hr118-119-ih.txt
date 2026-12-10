@@ -1,0 +1,28 @@
+BILL_ID: hr118-119
+TITLE: Sample Small Business Payment Timing Act
+VERSION: ih
+VERSION_LABEL: Introduced
+JURISDICTION: US Federal
+PUBLISHED: 2026-02-11
+SOURCE_URL: https://www.govinfo.gov/app/collection/bills
+STATUS: Proposed sample
+SAMPLE: true
+NOTICE: Fictional sample for this proof of concept. Not an official bill and not enacted law.
+
+SECTION 1. Short title.
+This Act may be cited as the "Sample Small Business Payment Timing Act".
+
+SECTION 2. Purpose.
+The purpose of this Act is to shorten the time in which a federal agency pays a small-business contractor.
+
+SECTION 3. Definition.
+The term "small-business contractor" means a contractor that is a small business concern.
+
+SECTION 4. Payment deadline.
+An agency shall pay an undisputed invoice from a small-business contractor within 30 days after receipt.
+
+SECTION 5. Incomplete invoice.
+The agency shall notify the contractor within 7 days after receipt when an invoice is incomplete.
+
+SECTION 6. Commercial waiver.
+An agency may waive the payment deadline for a commercial product.

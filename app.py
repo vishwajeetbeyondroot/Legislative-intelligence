@@ -102,8 +102,21 @@ st.markdown(
 
 
 @st.cache_resource
+def initialize_database() -> tuple[str, ...]:
+    """Initialize seeded data once per app process instead of on every rerun."""
+    initial = store.connect(pipeline.DB_PATH)
+    try:
+        _, errors = pipeline.startup(initial)
+        return tuple(errors)
+    finally:
+        initial.close()
+
+
 def connection():
-    return store.connect(pipeline.DB_PATH)
+    """Keep SQLite connections session-local; sharing one across threads is unsafe."""
+    if "database_connection" not in st.session_state:
+        st.session_state.database_connection = store.connect(pipeline.DB_PATH)
+    return st.session_state.database_connection
 
 
 def set_focus(section_id: str, quote: str, bill_id: str) -> None:
@@ -118,6 +131,13 @@ def mark_quote(text: str, quote: str) -> str:
     if needle and needle in escaped:
         escaped = escaped.replace(needle, f"<mark>{needle}</mark>", 1)
     return escaped.replace("\n", "<br>")
+
+
+def section_body(document: dict, section_id: str):
+    for section in document["sections"]:
+        if section["section_id"] == section_id:
+            return section
+    return None
 
 
 def changed_ids(analysis: dict) -> list[str]:
@@ -208,8 +228,8 @@ def render_official_search(connection) -> None:
                         st.rerun()
 
 
+load_errors = initialize_database()
 conn = connection()
-_, load_errors = pipeline.startup(conn)
 bills = store.list_bills(conn)
 
 st.markdown(
@@ -245,9 +265,9 @@ with st.sidebar:
     st.markdown("[Public bill collection](https://www.govinfo.gov/app/collection/bills)")
     use_model = st.toggle(
         "Use the language model",
-        value=configured(),
+        value=False,
         disabled=not configured(),
-        help="Off: summaries, diffs, and answers come from the loaded text. On: the model rewrites them and every claim is checked against that text.",
+        help="Off is faster and uses grounded text analysis. Turn this on only when you want model-enriched wording.",
     )
     if configured():
         st.caption(f"API key detected. Model: {model_name()}. Model-backed analysis and document Q&A are enabled.")
@@ -387,17 +407,18 @@ st.caption(
 if previous_version == revised_version:
     st.info("Choose two different versions to compare. The summary still describes this version.")
 
-summary_col, compare_col = st.columns(2, gap="large")
 ids = changed_ids(analysis)
-with summary_col:
-    st.markdown('<p class="panel-label">AI summary</p>', unsafe_allow_html=True)
-    st.markdown(analysis["summary"]["overview"])
-    if ids:
-        joined = ", ".join(ids)
-        st.markdown(f"**Changes in this pair:** sections {joined}.")
-    elif previous_version != revised_version:
-        st.markdown("**Changes in this pair:** no substantive text changes.")
-    st.caption(f"Summary source: {'model, checked against the text' if analysis['summary']['mode'] == 'llm' else 'revised text'}.")
+st.markdown('<p class="panel-label">AI summary</p>', unsafe_allow_html=True)
+st.markdown(analysis["summary"]["overview"])
+if ids:
+    joined = ", ".join(ids)
+    st.markdown(f"**Changes in this pair:** sections {joined}.")
+elif previous_version != revised_version:
+    st.markdown("**Changes in this pair:** no substantive text changes.")
+st.caption(f"Summary source: {'model, checked against the text' if analysis['summary']['mode'] == 'llm' else 'revised text'}.")
+
+summary_points, summary_details = st.columns([1.25, 1], gap="large")
+with summary_points:
     for index, point in enumerate(analysis["summary"]["provisions"][:4]):
         st.markdown(f"Section {point['section_id']} · {point['heading']}")
         st.write(point["text"])
@@ -408,7 +429,8 @@ with summary_col:
             bill_id,
             f"prov-{point['section_id']}-{index}",
         )
-    with st.expander("Objectives, dates, and obligations"):
+with summary_details:
+    with st.expander("Objectives, dates, and obligations", expanded=True):
         st.markdown("**Objectives**")
         for point in analysis["summary"]["objectives"]:
             st.write(f"Section {point['section_id']}: {point['text']}")
@@ -419,36 +441,6 @@ with summary_col:
         for point in analysis["summary"]["obligations"]:
             st.write(f"Section {point['section_id']}: {point['text']}")
 
-with compare_col:
-    st.markdown('<p class="panel-label">Version comparison</p>', unsafe_allow_html=True)
-    st.caption(
-        f"{previous['version_label']} ({previous['published']}) → {revised['version_label']} ({revised['published']})"
-    )
-    st.caption("Deletions are struck through. Additions are highlighted. The wording comes from the text diff.")
-    visible = [section for section in analysis["comparison"]["sections"] if section["status"] != "unchanged"]
-    st.caption(f"{analysis['comparison']['unchanged_count']} sections unchanged.")
-    if not visible:
-        st.info("No substantive text changes between these versions.")
-    for section in visible:
-        st.markdown(f"**Section {section['section_id']} · {section['heading']}** · {section['status']}")
-        left, right = st.columns(2)
-        with left:
-            st.caption("Previous")
-            st.markdown(f'<div class="billtext">{section["previous_html"]}</div>', unsafe_allow_html=True)
-        with right:
-            st.caption("Revised")
-            st.markdown(f'<div class="billtext">{section["revised_html"]}</div>', unsafe_allow_html=True)
-        for change in section["changes"]:
-            if change["substantive"]:
-                st.write(change["summary"])
-        render_source_button(
-            f"Source § {section['section_id']}",
-            section["section_id"],
-            "",
-            bill_id,
-            f"cmp-{section['section_id']}",
-        )
-
 valid_ids = {section["section_id"] for section in previous["sections"]} | {
     section["section_id"] for section in revised["sections"]
 }
@@ -457,32 +449,58 @@ if st.session_state.get("focus_section") not in valid_ids or st.session_state.ge
     set_focus(initial, "", bill_id)
 
 focus_id = st.session_state.focus_section
-st.markdown(f"### Original source · section {focus_id}")
-st.caption(revised["notice"])
-source_left, source_right = st.columns(2)
+with st.sidebar:
+    st.divider()
+    st.subheader(f"Sources · section {focus_id}")
+    st.caption("Use any Source button in the analysis to inspect its original wording here.")
+    source_tabs = st.tabs(["Previous", "Revised"])
+    for tab, document, label in (
+        (source_tabs[0], previous, "Previous"),
+        (source_tabs[1], revised, "Revised"),
+    ):
+        with tab:
+            st.caption(f"{label} · {document['version_label']}")
+            found = section_body(document, focus_id)
+            if found is None:
+                st.caption("This section is not in this version.")
+            else:
+                st.markdown(f"*{html.escape(found['heading'])}*")
+                st.markdown(
+                    f'<div class="source">{mark_quote(found["text"], st.session_state.get("focus_quote", ""))}</div>',
+                    unsafe_allow_html=True,
+                )
+                st.markdown(f"[Open the public collection]({document['source_url']})")
+    st.caption(revised["notice"])
 
-def section_body(document: dict, section_id: str):
-    for section in document["sections"]:
-        if section["section_id"] == section_id:
-            return section
-    return None
-
-for column, document, label in (
-    (source_left, previous, "Previous"),
-    (source_right, revised, "Revised"),
-):
-    with column:
-        st.markdown(f"**{label} · {document['version_label']}**")
-        found = section_body(document, focus_id)
-        if found is None:
-            st.caption("This section is not in this version.")
-        else:
-            st.markdown(f"*{html.escape(found['heading'])}*")
-            st.markdown(
-                f'<div class="source">{mark_quote(found["text"], st.session_state.get("focus_quote", ""))}</div>',
-                unsafe_allow_html=True,
-            )
-            st.markdown(f"[Open the public collection]({document['source_url']})")
+st.divider()
+st.markdown('<p class="panel-label">Version comparison</p>', unsafe_allow_html=True)
+st.caption(
+    f"{previous['version_label']} ({previous['published']}) → {revised['version_label']} ({revised['published']})"
+)
+st.caption("Sources are available in the sidebar. Deletions are struck through; additions are highlighted.")
+visible = [section for section in analysis["comparison"]["sections"] if section["status"] != "unchanged"]
+st.caption(f"{analysis['comparison']['unchanged_count']} sections unchanged.")
+if not visible:
+    st.info("No substantive text changes between these versions.")
+for section in visible:
+    st.markdown(f"**Section {section['section_id']} · {section['heading']}** · {section['status']}")
+    left, right = st.columns(2)
+    with left:
+        st.caption("Previous")
+        st.markdown(f'<div class="billtext">{section["previous_html"]}</div>', unsafe_allow_html=True)
+    with right:
+        st.caption("Revised")
+        st.markdown(f'<div class="billtext">{section["revised_html"]}</div>', unsafe_allow_html=True)
+    for change in section["changes"]:
+        if change["substantive"]:
+            st.write(change["summary"])
+    render_source_button(
+        f"Source § {section['section_id']}",
+        section["section_id"],
+        "",
+        bill_id,
+        f"cmp-{section['section_id']}",
+    )
 
 st.divider()
 st.markdown('<p class="panel-label">Ask Legislative AI</p>', unsafe_allow_html=True)

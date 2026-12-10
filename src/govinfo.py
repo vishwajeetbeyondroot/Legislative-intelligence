@@ -32,7 +32,7 @@ def details_url(package: str) -> str:
     return f"https://www.govinfo.gov/app/details/{package}"
 
 
-def download_xml(package: str, timeout: int = 30) -> bytes | None:
+def download_xml(package: str, timeout: int = 15) -> bytes | None:
     request = urllib.request.Request(xml_url(package), headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -65,7 +65,7 @@ def fetch_bill(
         if re.fullmatch(r"[a-z]+", cleaned) and cleaned not in known:
             version_specs.append((cleaned, cleaned.upper()))
             known.add(cleaned)
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=min(8, len(version_specs))) as pool:
         for version, label in version_specs:
             package = package_id(congress, kind, number, version)
             jobs[pool.submit(_load_version, package, version, label, congress, kind, number)] = package
@@ -169,7 +169,9 @@ def render_store_text(document: Document) -> str:
 
 
 def _sections(root: ET.Element) -> list[Section]:
-    body = _find(root, "legis-body") or root
+    body = _find(root, "legis-body")
+    if body is None:
+        body = root
     found: list[ET.Element] = []
 
     def walk(element: ET.Element, inside: bool) -> None:

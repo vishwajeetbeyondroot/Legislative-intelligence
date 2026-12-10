@@ -5,10 +5,10 @@ from pathlib import Path
 from src import store
 from src.compare import apply_explanations, compare_documents
 from src.context import build_context_pack
-from src.impact import apply_impact, build_impact
+from src.impact import build_impact
 from src.llm import complete_json, configured, model_name
 from src.models import Document
-from src.prompts import COMPARISON_SYSTEM, IMPACT_SYSTEM, QA_SYSTEM, SUMMARY_SYSTEM
+from src.prompts import COMPARISON_SYSTEM, QA_SYSTEM, SUMMARY_SYSTEM
 from src.qa import answer_question, is_change_question, retrieve
 from src.summary import apply_summary, build_summary
 
@@ -100,7 +100,7 @@ def ask(connection, bill_id: str, version: str, question: str, comparison: dict 
             {
                 "section_id": item["section"].section_id,
                 "heading": item["section"].heading,
-                "text": item["section"].text[:12000],
+                "text": item["section"].text[:4000],
             }
             for item in found
         ]
@@ -227,8 +227,8 @@ def _enrich(previous: Document, revised: Document, summary: dict, comparison: di
                 warnings.append(last_error)
         comparison = apply_explanations(comparison, comparison_payload)
 
-    impact_payload = complete_json(IMPACT_SYSTEM, json.dumps({"sections": section_payload}))
-    impact = apply_impact(revised, impact_payload, impact)
+    # The deterministic impact already cites source text. Avoid a third large,
+    # sequential model request so model enrichment remains responsive.
     unique = []
     for note in warnings:
         if note not in unique:
@@ -257,8 +257,8 @@ def _referenced_section_ids(summary: dict, impact: dict, comparison: dict) -> li
 def _bounded_sections(
     document: Document,
     priority_ids: list[str] | None = None,
-    max_chars: int = 60000,
-    max_sections: int = 60,
+    max_chars: int = 20000,
+    max_sections: int = 24,
 ) -> list[dict]:
     """Select representative source sections without exceeding model request limits."""
     by_id = {section.section_id: section for section in document.sections}
@@ -291,7 +291,7 @@ def _bounded_sections(
     return payload
 
 
-def _bounded_hunks(changes: list[dict], max_chars: int = 50000, max_hunks: int = 80) -> list[dict]:
+def _bounded_hunks(changes: list[dict], max_chars: int = 15000, max_hunks: int = 30) -> list[dict]:
     payload = []
     used = 0
     for change in changes:
@@ -299,8 +299,8 @@ def _bounded_hunks(changes: list[dict], max_chars: int = 50000, max_hunks: int =
             "section_id": change["section_id"],
             "heading": change["heading"],
             "type": change["type"],
-            "previous_quote": change["previous_quote"][:4000],
-            "revised_quote": change["revised_quote"][:4000],
+            "previous_quote": change["previous_quote"][:2000],
+            "revised_quote": change["revised_quote"][:2000],
         }
         size = len(json.dumps(item))
         if len(payload) >= max_hunks or used + size > max_chars:

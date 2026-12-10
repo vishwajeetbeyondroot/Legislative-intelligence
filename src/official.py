@@ -71,16 +71,27 @@ def search_official_bills(
         except urllib.error.HTTPError as exc:
             if exc.code not in {403, 429}:
                 raise ValueError(f"GovInfo search failed with HTTP {exc.code}.") from exc
-            rows = _rows_from_public(_public_search(official_query))
+            rows = _public_revised_rows(official_query, congress, revised_only, limit)
     else:
-        rows = _rows_from_public(_public_search(official_query))
+        rows = _public_revised_rows(official_query, congress, revised_only, limit)
     return _group_bills(rows, congress, revised_only, limit)
 
 
-def _public_search(query: str) -> dict:
+def _public_revised_rows(query: str, congress: int, revised_only: bool, limit: int) -> list[dict]:
+    rows: list[dict] = []
+    page_size = 80
+    for offset in range(0, page_size * 5, page_size):
+        page = _rows_from_public(_public_search(query, offset=offset, page_size=page_size))
+        rows.extend(page)
+        if len(_group_bills(rows, congress, revised_only, limit)) >= limit or len(page) < page_size:
+            break
+    return rows
+
+
+def _public_search(query: str, offset: int = 0, page_size: int = 80) -> dict:
     return _post_json(
         PUBLIC_SEARCH_URL,
-        {"query": query, "offset": 0, "pageSize": 80, "historical": False},
+        {"query": query, "offset": offset, "pageSize": page_size, "historical": False},
     )
 
 
@@ -172,8 +183,9 @@ def _group_bills(rows: list[dict], congress: int, revised_only: bool, limit: int
                 "congress_url": congress_url(found_congress, kind, number),
             },
         )
-        item["versions"].append(version)
-        item["packages"].append(raw["package_id"])
+        if version not in item["versions"]:
+            item["versions"].append(version)
+            item["packages"].append(raw["package_id"])
         if raw["modified"] >= item["last_modified"]:
             item["last_modified"] = raw["modified"]
             item["date_issued"] = raw["modified"][:10]

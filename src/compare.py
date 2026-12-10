@@ -39,6 +39,22 @@ def _clip(text: str, limit: int = 180) -> str:
     return compact[: limit - 3].rstrip() + "..."
 
 
+def _windowed(tokens: list[str], kinds: list[str], limit: int = 160, radius: int = 40) -> str:
+    """Render the changed words and a little context, instead of an entire section."""
+    if len(tokens) <= limit:
+        return _render(tokens, kinds)
+    changed = [index for index, kind in enumerate(kinds) if kind != "same"]
+    if not changed:
+        return _render(tokens[:limit], kinds[:limit]) + " …"
+    start = max(0, changed[0] - radius)
+    end = min(len(tokens), max(changed[-1] + radius + 1, start + 80))
+    if end - start > limit:
+        end = start + limit
+    prefix = "… " if start else ""
+    suffix = " …" if end < len(tokens) else ""
+    return prefix + _render(tokens[start:end], kinds[start:end]) + suffix
+
+
 def _render(tokens: list[str], kinds: list[str]) -> str:
     parts: list[str] = []
     for token, kind in zip(tokens, kinds):
@@ -87,8 +103,8 @@ def _diff_pair(previous: Section, revised: Section) -> dict:
             "section_id": revised.section_id,
             "heading": revised.heading,
             "status": "modified",
-            "previous_html": _render(previous_tokens, ["del"] * len(previous_tokens)),
-            "revised_html": _render(revised_tokens, ["add"] * len(revised_tokens)),
+            "previous_html": _windowed(previous_tokens, ["del"] * len(previous_tokens)),
+            "revised_html": _windowed(revised_tokens, ["add"] * len(revised_tokens)),
             "changes": [
                 _change(
                     revised,
@@ -176,8 +192,8 @@ def _diff_pair(previous: Section, revised: Section) -> dict:
         "section_id": revised.section_id,
         "heading": revised.heading,
         "status": status,
-        "previous_html": _render(previous_tokens, previous_kinds),
-        "revised_html": _render(revised_tokens, revised_kinds),
+        "previous_html": _windowed(previous_tokens, previous_kinds),
+        "revised_html": _windowed(revised_tokens, revised_kinds),
         "changes": changes,
     }
 
@@ -198,7 +214,7 @@ def _whole(section: Section, status: str) -> dict:
             "heading": section.heading,
             "status": "added",
             "previous_html": _missing("previous"),
-            "revised_html": _render(section.text.split(), ["add"] * len(section.text.split())),
+            "revised_html": _windowed(section.text.split(), ["add"] * len(section.text.split())),
             "changes": [change],
         }
     change = _change(
@@ -213,7 +229,7 @@ def _whole(section: Section, status: str) -> dict:
         "section_id": section.section_id,
         "heading": section.heading,
         "status": "deleted",
-        "previous_html": _render(section.text.split(), ["del"] * len(section.text.split())),
+        "previous_html": _windowed(section.text.split(), ["del"] * len(section.text.split())),
         "revised_html": _missing("revised"),
         "changes": [change],
     }
@@ -255,8 +271,8 @@ def apply_explanations(comparison: dict, model_payload: dict | None) -> dict:
     incoming = model_payload["changes"]
     used: set[int] = set()
     applied = 0
-    for change in comparison["substantive_changes"]:
-        match_index = _match_change(change, incoming, used)
+    for hunk_index, change in enumerate(comparison["substantive_changes"]):
+        match_index = _match_change(change, incoming, used, hunk_index)
         if match_index is None:
             continue
         item = incoming[match_index]
@@ -278,7 +294,7 @@ def _norm_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip()
 
 
-def _match_change(change: dict, incoming: list[dict], used: set[int]) -> int | None:
+def _match_change(change: dict, incoming: list[dict], used: set[int], hunk_index: int) -> int | None:
     for index, item in enumerate(incoming):
         if index in used or not isinstance(item, dict):
             continue
@@ -286,12 +302,22 @@ def _match_change(change: dict, incoming: list[dict], used: set[int]) -> int | N
             continue
         if str(item.get("type", "")).strip() != change["type"]:
             continue
-        previous_ok = _norm_ws(str(item.get("previous_quote", ""))) == _norm_ws(change["previous_quote"])
-        revised_ok = _norm_ws(str(item.get("revised_quote", ""))) == _norm_ws(change["revised_quote"])
-        if change["type"] == "addition" and revised_ok:
-            return index
-        if change["type"] == "deletion" and previous_ok:
-            return index
-        if change["type"] == "modification" and previous_ok and revised_ok:
+        previous_quote = str(item.get("previous_quote", "")).strip()
+        revised_quote = str(item.get("revised_quote", "")).strip()
+        if previous_quote or revised_quote:
+            previous_ok = _norm_ws(previous_quote) == _norm_ws(change["previous_quote"])
+            revised_ok = _norm_ws(revised_quote) == _norm_ws(change["revised_quote"])
+            if change["type"] == "addition" and revised_ok:
+                return index
+            if change["type"] == "deletion" and previous_ok:
+                return index
+            if change["type"] == "modification" and previous_ok and revised_ok:
+                return index
+            continue
+        try:
+            returned_index = int(item.get("hunk_index"))
+        except (TypeError, ValueError):
+            continue
+        if returned_index == hunk_index:
             return index
     return None

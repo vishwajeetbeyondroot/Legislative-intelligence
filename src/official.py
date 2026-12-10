@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -42,7 +43,7 @@ INTENT_WORDS = {
 def search_official_bills(
     query: str,
     congress: int,
-    limit: int = 10,
+    limit: int = 20,
     revised_only: bool = True,
 ) -> list[dict]:
     """Search official GovInfo bill packages and group versions by bill."""
@@ -61,7 +62,7 @@ def search_official_bills(
                 SEARCH_URL + "?" + urllib.parse.urlencode({"api_key": key}),
                 {
                     "query": official_query,
-                    "pageSize": "80",
+                    "pageSize": "200",
                     "offsetMark": "*",
                     "resultLevel": "package",
                     "sorts": [{"field": "lastModified", "sortOrder": "DESC"}],
@@ -80,7 +81,10 @@ def search_official_bills(
 def _public_revised_rows(query: str, congress: int, revised_only: bool, limit: int) -> list[dict]:
     rows: list[dict] = []
     page_size = 80
-    for offset in range(0, page_size * 5, page_size):
+    deadline = time.monotonic() + 45
+    for offset in range(0, page_size * 10, page_size):
+        if offset and time.monotonic() >= deadline:
+            break
         page = _rows_from_public(_public_search(query, offset=offset, page_size=page_size))
         rows.extend(page)
         if len(_group_bills(rows, congress, revised_only, limit)) >= limit or len(page) < page_size:
@@ -165,8 +169,6 @@ def _group_bills(rows: list[dict], congress: int, revised_only: bool, limit: int
         found_congress, kind, number, version = parsed
         if found_congress != int(congress):
             continue
-        if revised_only and version in INTRODUCED_VERSIONS:
-            continue
         identity = (found_congress, kind, number)
         item = grouped.setdefault(
             identity,
@@ -193,6 +195,11 @@ def _group_bills(rows: list[dict], congress: int, revised_only: bool, limit: int
                 item["title"] = raw["title"]
             item["govinfo_url"] = f"https://www.govinfo.gov/app/details/{raw['package_id']}"
     results = list(grouped.values())
+    if revised_only:
+        results = [
+            item for item in results
+            if any(version not in INTRODUCED_VERSIONS for version in item["versions"])
+        ]
     results.sort(key=lambda item: item["last_modified"], reverse=True)
     return results[:limit]
 

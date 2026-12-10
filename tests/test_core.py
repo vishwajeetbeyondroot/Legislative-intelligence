@@ -93,6 +93,76 @@ class OfficialBillTests(unittest.TestCase):
         self.assertIn("ih", requested)
         self.assertNotIn("pcs", requested)
 
+    def test_resolution_xml_is_not_reported_as_missing(self):
+        from unittest.mock import patch
+
+        from src import govinfo
+
+        xml = b"""<?xml version="1.0"?>
+<resolution>
+  <dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">119th CONGRESS: Sample Resolution</dc:title>
+  <dc:date xmlns:dc="http://purl.org/dc/elements/1.1/">2025-04-30</dc:date>
+  <legis-body>
+    <section>
+      <enum>1.</enum>
+      <header>Short title.</header>
+      <text>This resolution may be cited as the Sample Resolution.</text>
+    </section>
+  </legis-body>
+</resolution>
+"""
+        self.assertTrue(govinfo.is_uslm(xml))
+        self.assertFalse(govinfo.is_uslm(b"<!DOCTYPE html><html></html>"))
+        with patch("src.govinfo.download_xml", return_value=xml):
+            documents, notes = govinfo.fetch_bill(119, "hres", 9)
+        self.assertTrue(documents)
+        self.assertNotIn("no published XML", " ".join(notes))
+        self.assertEqual(documents[0].title, "Sample Resolution")
+
+    def test_official_search_uses_the_public_index_without_a_demo_key(self):
+        import json
+        from unittest.mock import patch
+
+        from src.official import search_official_bills
+
+        payload = {
+            "resultSet": [
+                {
+                    "line2": "Congressional Bills. Introduced in House. Monday, March 10, 2025.",
+                    "fieldMap": {"packageid": "BILLS-119hr2001ih", "title": "Action for Dental Health Act"},
+                },
+                {
+                    "line2": "Congressional Bills. Engrossed in House. Monday, July 20, 2026.",
+                    "fieldMap": {"packageid": "BILLS-119hr2001eh", "title": "Action for Dental Health Act"},
+                },
+            ]
+        }
+
+        def fake_open(request, timeout=0):
+            self.assertNotIn("DEMO_KEY", request.full_url)
+            self.assertIn("wssearch/search", request.full_url)
+
+            class Response:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self):
+                    return json.dumps(payload).encode("utf-8")
+
+            return Response()
+
+        with patch.dict("os.environ", {"GOVINFO_API_KEY": ""}, clear=False), patch(
+            "src.official.urllib.request.urlopen", side_effect=fake_open
+        ):
+            results = search_official_bills("dental health", 119, revised_only=True)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["number"], 2001)
+        self.assertEqual(results[0]["versions"], ["ih", "eh"])
+        self.assertEqual(results[0]["last_modified"], "2026-07-20")
+
 
 class ParseTests(unittest.TestCase):
     def test_sample_bill_keeps_section_ids(self):
@@ -182,6 +252,32 @@ class CompareTests(unittest.TestCase):
         )
         self.assertEqual(real["source"], "llm")
         self.assertIn("quarterly", real["summary"])
+
+        indexed = compare_documents(load("hr4100-119-ih.txt"), load("hr4100-119-rh.txt"))
+        indexed_change = next(
+            item
+            for item in indexed["substantive_changes"]
+            if item["section_id"] == "4(b)" and item["type"] == "modification"
+        )
+        hunk_index = next(
+            index
+            for index, item in enumerate(indexed["substantive_changes"])
+            if item is indexed_change
+        )
+        apply_explanations(
+            indexed,
+            {
+                "changes": [
+                    {
+                        "hunk_index": hunk_index,
+                        "section_id": "4(b)",
+                        "type": "modification",
+                        "summary": "Section 4(b) changes the reporting frequency from annually to quarterly.",
+                    }
+                ]
+            },
+        )
+        self.assertEqual(indexed_change["source"], "llm")
 
     def test_payment_bill_drops_the_waiver_and_adds_interest(self):
         result = compare_documents(load("hr118-119-ih.txt"), load("hr118-119-rh.txt"))

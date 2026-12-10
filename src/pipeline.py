@@ -1,18 +1,20 @@
 import hashlib
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from src import store
 from src.compare import apply_explanations, compare_documents
 from src.context import build_context_pack
 from src.impact import build_impact
-from src.llm import complete_json, configured, model_name
+from src.llm import complete_json, configured, model_name, request_json
 from src.models import Document
 from src.prompts import COMPARISON_SYSTEM, QA_SYSTEM, SUMMARY_SYSTEM
 from src.qa import answer_question, is_change_question, retrieve
 from src.summary import apply_summary, build_summary
 
 CACHE_VERSION = "5"
+VIEW_VERSION = "6"
 ROOT = Path(__file__).resolve().parents[1]
 BILLS = ROOT / "data" / "bills"
 DB_PATH = ROOT / "data" / "legislative.db"
@@ -40,7 +42,7 @@ def view(connection, bill_id: str, previous_version: str, revised_version: str, 
         raise KeyError("Selected version is not loaded")
     mode = "llm" if use_llm and configured() else "deterministic"
     cache_key = (
-        f"view:{CACHE_VERSION}:{previous.doc_id}:{revised.doc_id}:{mode}:"
+        f"view:{VIEW_VERSION}:{previous.doc_id}:{revised.doc_id}:{mode}:"
         f"{model_name() if mode == 'llm' else 'text'}"
     )
     cached = store.get_cache(connection, cache_key)
@@ -64,10 +66,9 @@ def view(connection, bill_id: str, previous_version: str, revised_version: str, 
         "warning": warning,
         "cache_key": cache_key,
     }
-    # Do not persist a transient network/API failure as if it were a successful
-    # model result. A later rerun can retry automatically when connectivity returns.
-    if not warning:
-        store.set_cache(connection, cache_key, payload)
+    # Keep a failed model call, including its warning, so the next rerun does not
+    # repeat the same request. The Retry button clears this entry.
+    store.set_cache(connection, cache_key, payload)
     return payload
 
 
@@ -162,6 +163,7 @@ def ingest_public_bill(
     kind: str,
     number: int,
     versions: list[str] | None = None,
+    require_comparison: bool = False,
 ) -> tuple[str, list[str]]:
     from src.govinfo import fetch_bill, render_store_text
 
@@ -169,6 +171,21 @@ def ingest_public_bill(
     if not documents:
         detail = " ".join(notes) or "GovInfo returned no bill text."
         raise ValueError(detail)
+    if require_comparison and len({document.version for document in documents}) < 2:
+        raise ValueError(
+            "GovInfo returned only one readable version of this bill. "
+            "There is no earlier text to compare; choose another revised bill or retry later."
+        )
+    if require_comparison:
+        ordered = sorted(documents, key=lambda document: (document.published, document.version))
+        if not any(
+            compare_documents(ordered[index], ordered[index + 1])["substantive_changes"]
+            for index in range(len(ordered) - 1)
+        ):
+            raise ValueError(
+                "GovInfo has multiple versions of this bill, but their text has no substantive changes. "
+                "Choose another bill to compare."
+            )
     BILLS.mkdir(parents=True, exist_ok=True)
     bill_id = documents[0].bill_id
     keep = {f"{document.bill_id}-{document.version}.txt" for document in documents}
@@ -196,20 +213,15 @@ def _enrich(previous: Document, revised: Document, summary: dict, comparison: di
     warnings = []
     priority_ids = _referenced_section_ids(summary, impact, comparison)
     section_payload = _bounded_sections(revised, priority_ids)
-    summary_payload = complete_json(
+    hunks = _bounded_hunks(comparison["substantive_changes"])
+    summary_request = (
         SUMMARY_SYSTEM,
         json.dumps({"title": revised.title, "version": revised.version_label, "sections": section_payload}),
+        1100,
     )
-    if summary_payload is None:
-        from src.llm import last_error
-
-        if last_error:
-            warnings.append(last_error)
-    summary = apply_summary(revised, summary_payload, summary)
-
-    hunks = _bounded_hunks(comparison["substantive_changes"])
+    comparison_request = None
     if hunks:
-        comparison_payload = complete_json(
+        comparison_request = (
             COMPARISON_SYSTEM,
             json.dumps(
                 {
@@ -219,16 +231,30 @@ def _enrich(previous: Document, revised: Document, summary: dict, comparison: di
                     "hunks": hunks,
                 }
             ),
+            1000,
         )
-        if comparison_payload is None:
-            from src.llm import last_error
 
-            if last_error:
-                warnings.append(last_error)
+    # Summary and comparison are independent. One round trip instead of two
+    # keeps the page from waiting out a second long completion.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        summary_future = pool.submit(request_json, *summary_request)
+        comparison_future = pool.submit(request_json, *comparison_request) if comparison_request else None
+        summary_payload, summary_error = summary_future.result()
+        if comparison_future is not None:
+            comparison_payload, comparison_error = comparison_future.result()
+        else:
+            comparison_payload, comparison_error = None, ""
+
+    if summary_error:
+        warnings.append(summary_error)
+    summary = apply_summary(revised, summary_payload, summary)
+    if comparison_request is not None:
+        if comparison_error:
+            warnings.append(comparison_error)
         comparison = apply_explanations(comparison, comparison_payload)
 
-    # The deterministic impact already cites source text. Avoid a third large,
-    # sequential model request so model enrichment remains responsive.
+    # The deterministic impact already cites source text. A third model request
+    # is omitted so enrichment stays one parallel round trip.
     unique = []
     for note in warnings:
         if note not in unique:
@@ -257,8 +283,8 @@ def _referenced_section_ids(summary: dict, impact: dict, comparison: dict) -> li
 def _bounded_sections(
     document: Document,
     priority_ids: list[str] | None = None,
-    max_chars: int = 20000,
-    max_sections: int = 24,
+    max_chars: int = 8000,
+    max_sections: int = 12,
 ) -> list[dict]:
     """Select representative source sections without exceeding model request limits."""
     by_id = {section.section_id: section for section in document.sections}
@@ -285,22 +311,23 @@ def _bounded_sections(
         available = max_chars - used - overhead
         if available < 240:
             break
-        text = section.text[: min(12000, available)]
+        text = section.text[: min(1400, available)]
         payload.append({"section_id": section.section_id, "heading": section.heading, "text": text})
         used += overhead + len(text)
     return payload
 
 
-def _bounded_hunks(changes: list[dict], max_chars: int = 15000, max_hunks: int = 30) -> list[dict]:
+def _bounded_hunks(changes: list[dict], max_chars: int = 6000, max_hunks: int = 8) -> list[dict]:
     payload = []
     used = 0
-    for change in changes:
+    for index, change in enumerate(changes):
         item = {
+            "hunk_index": index,
             "section_id": change["section_id"],
             "heading": change["heading"],
             "type": change["type"],
-            "previous_quote": change["previous_quote"][:2000],
-            "revised_quote": change["revised_quote"][:2000],
+            "previous_quote": change["previous_quote"][:280],
+            "revised_quote": change["revised_quote"][:280],
         }
         size = len(json.dumps(item))
         if len(payload) >= max_hunks or used + size > max_chars:

@@ -152,6 +152,27 @@ def render_source_button(label: str, section_id: str, quote: str, bill_id: str, 
     st.button(label, key=key, on_click=set_focus, args=(section_id, quote, bill_id))
 
 
+def render_comparison_section(section: dict, bill_id: str, key_prefix: str) -> None:
+    st.markdown(f"**Section {section['section_id']} · {section['heading']}** · {section['status']}")
+    left, right = st.columns(2)
+    with left:
+        st.caption("Previous")
+        st.markdown(f'<div class="billtext">{section["previous_html"]}</div>', unsafe_allow_html=True)
+    with right:
+        st.caption("Revised")
+        st.markdown(f'<div class="billtext">{section["revised_html"]}</div>', unsafe_allow_html=True)
+    for change in section["changes"]:
+        if change["substantive"]:
+            st.write(change["summary"])
+    render_source_button(
+        f"Source § {section['section_id']}",
+        section["section_id"],
+        "",
+        bill_id,
+        f"{key_prefix}-{section['section_id']}",
+    )
+
+
 def open_search_result(bill_id: str, version: str, section_id: str, quote: str) -> None:
     st.session_state.pending_bill = bill_id
     st.session_state.pending_version = version
@@ -169,9 +190,9 @@ def render_official_search(connection) -> None:
                 placeholder="Search GovInfo by topic, title, agency, or bill number",
             )
             revised_only = st.checkbox(
-                "Only bills with an official revised version",
+                "Only bills with a published revised version",
                 value=True,
-                help="Excludes bills that have only an introduced version. Reported, engrossed, enrolled, and other post-introduction versions remain.",
+                help="Shows bills with a post-introduction version. An earlier version and substantive text changes are verified when you load a bill.",
             )
         with congress_col:
             congress = st.number_input(
@@ -204,7 +225,7 @@ def render_official_search(connection) -> None:
                 st.markdown(f"**{result['kind'].upper()} {result['number']} · {result['title']}**")
                 st.caption(
                     f"Updated {result['last_modified'][:10] or 'date unavailable'} · "
-                    f"Revised official versions: {versions or 'unknown'} · "
+                    f"Published versions: {versions or 'unknown'} · "
                     f"[GovInfo]({result['govinfo_url']}) · [Congress.gov]({result['congress_url']})"
                 )
             with result_action:
@@ -218,6 +239,7 @@ def render_official_search(connection) -> None:
                             result["kind"],
                             result["number"],
                             versions=result["versions"],
+                            require_comparison=True,
                         )
                     except Exception as exc:
                         st.error(str(exc))
@@ -259,23 +281,11 @@ st.caption("Comparisons counts bills that have two or more versions. Analyzed co
 for message in load_errors:
     st.warning(message)
 
+use_model = configured()
 with st.sidebar:
     st.header("Workspace")
     st.caption("GovInfo bills collection")
     st.markdown("[Public bill collection](https://www.govinfo.gov/app/collection/bills)")
-    use_model = st.toggle(
-        "Use the language model",
-        value=False,
-        disabled=not configured(),
-        help="Off is faster and uses grounded text analysis. Turn this on only when you want model-enriched wording.",
-    )
-    if configured():
-        st.caption(f"API key detected. Model: {model_name()}. Model-backed analysis and document Q&A are enabled.")
-    else:
-        st.caption(
-            "No API key. The demo runs from the loaded text. Set LLM_API_KEY in .env locally "
-            "or in Streamlit Cloud Secrets when deployed."
-        )
     st.divider()
     st.subheader("Search the workspace")
     workspace_query = st.text_input(
@@ -310,7 +320,7 @@ with st.sidebar:
     st.caption("GovInfo is queried for every published version. The summary and comparison run on the text that comes back.")
     congress = st.number_input("Congress", min_value=103, max_value=119, value=119, step=1)
     kind = st.selectbox("Bill type", ["hr", "s"], format_func=lambda item: "H.R." if item == "hr" else "S.")
-    number = st.number_input("Bill number", min_value=1, max_value=20000, value=2140, step=1)
+    number = st.number_input("Bill number", min_value=1, max_value=40000, value=2140, step=1)
     if st.button("Fetch and analyze", type="primary"):
         with st.spinner("Retrieving the published text from GovInfo"):
             try:
@@ -392,8 +402,13 @@ if st.button("Refresh this bill from GovInfo"):
             else:
                 st.rerun()
 
-with st.spinner("Updating summary and comparison"):
-    analysis = pipeline.view(conn, bill_id, previous_version, revised_version, use_model)
+model_view_key = (bill_id, previous_version, revised_version, model_name()) if use_model else None
+model_view = st.session_state.get("model_view")
+if use_model and st.session_state.get("model_view_key") == model_view_key and model_view:
+    analysis = model_view
+else:
+    # Render the grounded comparison immediately; enrich it after the page is visible.
+    analysis = pipeline.view(conn, bill_id, previous_version, revised_version, False)
 
 revised = analysis["revised"]
 previous = analysis["previous"]
@@ -401,6 +416,8 @@ if analysis.get("warning"):
     st.warning(f"Model unavailable. Showing the text-based result. {analysis['warning']}")
     if st.button("Retry model"):
         store.delete_cache(conn, analysis["cache_key"])
+        st.session_state.pop("model_view", None)
+        st.session_state.pop("model_view_key", None)
         st.rerun()
 
 st.markdown(f"### {revised['title']}")
@@ -485,25 +502,21 @@ visible = [section for section in analysis["comparison"]["sections"] if section[
 st.caption(f"{analysis['comparison']['unchanged_count']} sections unchanged.")
 if not visible:
     st.info("No substantive text changes between these versions.")
-for section in visible:
-    st.markdown(f"**Section {section['section_id']} · {section['heading']}** · {section['status']}")
-    left, right = st.columns(2)
-    with left:
-        st.caption("Previous")
-        st.markdown(f'<div class="billtext">{section["previous_html"]}</div>', unsafe_allow_html=True)
-    with right:
-        st.caption("Revised")
-        st.markdown(f'<div class="billtext">{section["revised_html"]}</div>', unsafe_allow_html=True)
-    for change in section["changes"]:
-        if change["substantive"]:
-            st.write(change["summary"])
-    render_source_button(
-        f"Source § {section['section_id']}",
-        section["section_id"],
-        "",
-        bill_id,
-        f"cmp-{section['section_id']}",
+preview, rest = visible[:6], visible[6:]
+for section in preview:
+    render_comparison_section(section, bill_id, "cmp")
+if rest:
+    st.caption(f"{len(rest)} more changed sections are listed here. Open one to see its wording.")
+    labels = [f"Section {section['section_id']} · {section['heading']}" for section in rest]
+    choice = st.selectbox(
+        "More changed sections",
+        labels,
+        index=None,
+        placeholder="Open a changed section",
+        key=f"more-changes-{bill_id}-{previous_version}-{revised_version}",
     )
+    if choice:
+        render_comparison_section(rest[labels.index(choice)], bill_id, "cmp-more")
 
 st.divider()
 st.markdown('<p class="panel-label">Ask Legislative AI</p>', unsafe_allow_html=True)
@@ -599,3 +612,11 @@ st.download_button(
     file_name=f"{bill_id}-{revised_version}-analysis.pdf",
     mime="application/pdf",
 )
+
+if use_model and st.session_state.get("model_view_key") != model_view_key:
+    with st.spinner("Enriching the analysis with the language model"):
+        st.session_state.model_view = pipeline.view(
+            conn, bill_id, previous_version, revised_version, True
+        )
+        st.session_state.model_view_key = model_view_key
+    st.rerun()

@@ -35,13 +35,12 @@ Seeded files in `data/bills` are copies of public GovInfo packages so the worksp
 
 ## Optional model
 
-Copy `.env.example` to `.env` and set `LLM_API_KEY`. Turn on **Use the language model** in the sidebar. The model rewrites the summary, the diff explanations, and answers. A result is kept only when its quotes match the source text or the diff hunk. If the call fails, the text-based result stays on screen.
+Copy `.env.example` to `.env` and set `LLM_API_KEY`. When configured, the app uses the model automatically for summaries, diff explanations, and answers. A result is kept only when its quotes match the source text or the diff hunk. If the call fails, the text-based result stays on screen.
 
-For Streamlit Community Cloud, add keys under **App settings → Secrets** instead of committing `.env`:
+For Streamlit Community Cloud, add the model key under **App settings → Secrets** instead of committing `.env`. Official search uses GovInfo's public index and does not need a data.gov key.
 
 ```toml
 LLM_API_KEY = "your-openai-key"
-GOVINFO_API_KEY = "your-api.data.gov-key"
 ```
 
 Comparison questions are answered from the diff, not from a vector database. Other questions search the sections of the revised version currently selected.

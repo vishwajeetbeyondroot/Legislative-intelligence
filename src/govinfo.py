@@ -36,25 +36,47 @@ def details_url(package: str) -> str:
     return f"https://www.govinfo.gov/app/details/{package}"
 
 
+def is_uslm(payload: bytes | str) -> bool:
+    """True for GovInfo bill, resolution, and amendment XML, not an HTML error page."""
+    if isinstance(payload, str):
+        head = payload[:12000].lstrip().lower()
+        markers = ("<bill", "<resolution", "<amendment-doc")
+        html = "<!doctype html"
+    else:
+        head = payload[:12000].lstrip().lower()
+        markers = (b"<bill", b"<resolution", b"<amendment-doc")
+        html = b"<!doctype html"
+    if head.startswith(html):
+        return False
+    return any(marker in head for marker in markers)
+
+
 def download_xml(package: str, timeout: int = 15) -> bytes | None:
-    request = urllib.request.Request(xml_url(package), headers={"User-Agent": USER_AGENT})
-    attempts = (timeout, 30) if timeout < 30 else (timeout,)
+    attempts = (timeout, 45) if timeout < 45 else (timeout,)
+    payload = b""
     for index, attempt_timeout in enumerate(attempts):
+        request = urllib.request.Request(xml_url(package), headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(request, timeout=attempt_timeout) as response:
                 payload = response.read()
             break
         except urllib.error.HTTPError as exc:
-            if exc.code in {404, 403}:
+            if exc.code == 404:
                 return None
+            if exc.code == 403:
+                raise PermissionError("GovInfo refused the package download (HTTP 403).") from exc
             raise
         except TimeoutError:
             if index == len(attempts) - 1:
                 raise
         except urllib.error.URLError as exc:
-            if not isinstance(exc.reason, TimeoutError) or index == len(attempts) - 1:
+            reason = str(getattr(exc, "reason", exc))
+            timed_out = isinstance(exc.reason, TimeoutError) or "timed out" in reason.lower()
+            if "10013" in reason and index < len(attempts) - 1:
+                continue
+            if not timed_out or index == len(attempts) - 1:
                 raise
-    if b"<bill" not in payload[:8000]:
+    if not is_uslm(payload):
         return None
     return payload
 
@@ -94,8 +116,11 @@ def fetch_bill(
             try:
                 document = future.result()
             except ValueError as exc:
-                if "no publication date" not in str(exc):
-                    notes.append(f"{package}: {exc}")
+                notes.append(f"{package}: {exc}")
+                continue
+            except PermissionError as exc:
+                if str(exc) not in notes:
+                    notes.append(str(exc))
                 continue
             except TimeoutError:
                 timed_out.append(package)
@@ -280,7 +305,7 @@ def _published(root: ET.Element) -> str:
         if re.fullmatch(r"\d{8}", raw):
             found.append(f"{raw[0:4]}-{raw[4:6]}-{raw[6:8]}")
     if not found:
-        raise ValueError("GovInfo bill has no publication date")
+        return "Unknown"
     return max(found)
 
 

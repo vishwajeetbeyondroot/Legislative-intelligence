@@ -1,12 +1,13 @@
 COMPARISON_SYSTEM = """You explain differences between two versions of the same legislative section.
 The diff hunks are authoritative. Describe only those hunks.
-Copy previous_quote and revised_quote exactly from each hunk.
 Name the section identifier in every summary.
+Keep each summary under 280 characters.
 If a hunk is only punctuation, numbering, or formatting, say that it is non-substantive.
 Do not call either version enacted law.
 Do not infer legal effect beyond the words in the hunk.
+Do not copy the quotes into the response.
 Return JSON only with this shape:
-{"changes": [{"section_id": "", "type": "", "summary": "", "previous_quote": "", "revised_quote": ""}]}
+{"changes": [{"hunk_index": 0, "section_id": "", "type": "", "summary": ""}]}
 """
 
 SUMMARY_SYSTEM = """You summarize one legislative version for a reader comparing drafts.

@@ -53,7 +53,9 @@ def preprocess(payload: bytes, filename: str) -> Document:
         return document_from_text(html_text(payload), filename, "HTML")
     if suffix == ".xml":
         xml_text = _decode(payload)
-        if "<bill" in xml_text[:8000]:
+        from src.govinfo import is_uslm
+
+        if is_uslm(xml_text):
             return _from_bill_xml(xml_text, filename)
         return document_from_text(html_text(payload), filename, "XML")
     text = _decode(payload)

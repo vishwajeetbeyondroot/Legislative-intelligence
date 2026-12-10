@@ -1,0 +1,13 @@
+BILL_ID: hr6310-119
+TITLE: To designate the facility of the United States Postal Service located at 3570 Olney Laytonsville Road in Olney, Maryland, as the “Edward L. Ramsey Olney Post Office Building”.
+VERSION: ih
+VERSION_LABEL: Introduced in House
+JURISDICTION: US Federal
+PUBLISHED: 2025-11-25
+SOURCE_URL: https://www.govinfo.gov/app/details/BILLS-119hr6310ih
+STATUS: Introduced in House
+SAMPLE: false
+NOTICE: Official title: To designate the facility of the United States Postal Service located at 3570 Olney Laytonsville Road in Olney, Maryland, as the Edward L. Ramsey Olney Post Office Building. Retrieved from GovInfo package BILLS-119hr6310ih.
+
+SECTION 1. Edward L. Ramsey Olney Post Office Building.
+(a) Designation The facility of the United States Postal Service located at 3570 Olney Laytonsville Road in Olney, Maryland, as the "Edward L. Ramsey Olney Post Office Building". (b) References Any reference in a law, map, regulation, document, paper, or other record of the United States to the facility referred to in subsection (a) shall be deemed to be a reference to the "Edward L. Ramsey Olney Post Office Building".

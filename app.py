@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import streamlit as st
 
 from src import pipeline, store
-from src.compare import compare_documents
+from src.compare import display_pair, revision_pair
 from src.govinfo import fetch_bill
 from src.llm import configured, model_name
 from src.official import search_official_bills
@@ -161,11 +161,8 @@ def changed_bill_versions(congress: int, kind: str, number: int, versions: tuple
     candidates = list(dict.fromkeys((introduced, *versions)))
     documents, notes = fetch_bill(congress, kind, number, only_versions=candidates)
     ordered = sorted(documents, key=lambda item: (item.published, item.version))
-    changed = any(
-        compare_documents(ordered[index], ordered[index + 1])["substantive_changes"]
-        for index in range(len(ordered) - 1)
-    )
-    return ordered if changed else [], notes
+    pair = revision_pair(ordered)
+    return (ordered, notes, pair) if pair else ([], notes, None)
 
 
 def render_comparison_section(section: dict, bill_id: str, key_prefix: str) -> None:
@@ -206,9 +203,9 @@ def render_official_search(connection) -> None:
                 placeholder="Search GovInfo by topic, title, agency, or bill number",
             )
             revised_only = st.checkbox(
-                "Only bills with a published revised version",
+                "Only bills whose text was revised",
                 value=True,
-                help="Downloads official versions and shows only bills with substantive text changes.",
+                help="Keeps a bill only when a later official version changes the wording. Republished or unchanged text is left out.",
             )
         with congress_col:
             congress = st.number_input(
@@ -217,13 +214,14 @@ def render_official_search(connection) -> None:
         with button_col:
             submitted = st.form_submit_button("Search", type="primary", use_container_width=True)
     if submitted:
-        with st.spinner("Searching official GovInfo bill packages"):
+        with st.spinner("Searching GovInfo and keeping bills whose text actually changed"):
             try:
                 candidates = search_official_bills(
                     query, int(congress), revised_only=revised_only
                 )
                 if revised_only:
                     verified = []
+                    failures: list[str] = []
                     with ThreadPoolExecutor(max_workers=3) as pool:
                         jobs = {
                             pool.submit(
@@ -235,12 +233,14 @@ def render_official_search(connection) -> None:
                         }
                         for future in as_completed(jobs):
                             try:
-                                documents, _notes = future.result()
-                            except Exception:
+                                documents, _notes, pair = future.result()
+                            except Exception as exc:
+                                failures.append(str(exc))
                                 continue
-                            if documents:
+                            if documents and pair:
                                 item = jobs[future].copy()
                                 item["_documents"] = documents
+                                item["_pair"] = pair
                                 item["versions"] = [document.version for document in documents]
                                 verified.append(item)
                     candidate_order = {
@@ -249,9 +249,12 @@ def render_official_search(connection) -> None:
                     }
                     verified.sort(key=lambda item: candidate_order[(item["kind"], item["number"])])
                     st.session_state.official_results = verified
+                    st.session_state.official_filtered = bool(candidates) and not verified
+                    st.session_state.official_error = "" if verified or not failures else failures[0]
                 else:
                     st.session_state.official_results = candidates
-                st.session_state.official_error = ""
+                    st.session_state.official_filtered = False
+                    st.session_state.official_error = ""
             except ValueError as exc:
                 st.session_state.official_results = []
                 st.session_state.official_error = str(exc)
@@ -259,7 +262,10 @@ def render_official_search(connection) -> None:
         st.warning(st.session_state.official_error)
     results = st.session_state.get("official_results") or []
     if submitted and not results and not st.session_state.get("official_error"):
-        st.info("No official bill packages matched that search.")
+        if st.session_state.get("official_filtered"):
+            st.info("GovInfo has matching bills, but none of them change the wording in a later version.")
+        else:
+            st.info("No official bill packages matched that search.")
     if not results:
         return
     with st.expander(f"Official search results ({len(results)})", expanded=True):
@@ -290,8 +296,11 @@ def render_official_search(connection) -> None:
                     except Exception as exc:
                         st.error(str(exc))
                     else:
+                        pair = result.get("_pair") or ("", "")
                         st.session_state.pending_bill = loaded_id
                         st.session_state.pending_version = ""
+                        st.session_state.pending_prev = pair[0]
+                        st.session_state.pending_rev = pair[1]
                         st.session_state.fetch_note = " ".join(notes)
                         st.rerun()
 
@@ -410,8 +419,8 @@ pending = st.session_state.get("pending_bill")
 if pending in bill_ids:
     st.session_state.bill_id = pending
     pending_version = st.session_state.pop("pending_version", "")
-    st.session_state.prev_version = pending_version
-    st.session_state.rev_version = pending_version
+    st.session_state.prev_version = st.session_state.pop("pending_prev", "") or pending_version
+    st.session_state.rev_version = st.session_state.pop("pending_rev", "") or pending_version
     st.session_state.pending_bill = ""
 if st.session_state.get("bill_id") not in bill_ids:
     st.session_state.bill_id = "hr2001-119" if "hr2001-119" in bill_ids else bill_ids[0]
@@ -426,6 +435,13 @@ if st.session_state.get("prev_version") not in version_ids:
     st.session_state.prev_version = version_ids[0]
 if st.session_state.get("rev_version") not in version_ids:
     st.session_state.rev_version = version_ids[-1]
+if st.session_state.get("pair_bill") != bill_id:
+    loaded = [store.get_document(conn, bill_id, version) for version in version_ids]
+    pair = display_pair([item for item in loaded if item is not None])
+    if pair:
+        st.session_state.prev_version = pair[0]
+        st.session_state.rev_version = pair[1]
+    st.session_state.pair_bill = bill_id
 with pick_cols[1]:
     previous_version = st.selectbox(
         "Previous version", version_ids, format_func=lambda item: version_labels[item], key="prev_version"
@@ -483,6 +499,32 @@ elif previous_version != revised_version:
     st.markdown("**Changes in this pair:** no substantive text changes.")
 st.caption(f"Summary source: {'model, checked against the text' if analysis['summary']['mode'] == 'llm' else 'revised text'}.")
 
+st.markdown('<p class="panel-label">Version comparison</p>', unsafe_allow_html=True)
+st.caption(
+    f"{previous['version_label']} ({previous['published']}) → {revised['version_label']} ({revised['published']})"
+)
+st.caption("Deletions are struck through. Additions are highlighted. Sections that only changed number stay unchanged.")
+visible = [section for section in analysis["comparison"]["sections"] if section["status"] != "unchanged"]
+unchanged = analysis["comparison"]["unchanged_count"]
+st.caption(f"{unchanged} {'section' if unchanged == 1 else 'sections'} unchanged.")
+if not visible:
+    st.info("No substantive text changes between these versions.")
+preview, rest = visible[:6], visible[6:]
+for section in preview:
+    render_comparison_section(section, bill_id, "cmp")
+if rest:
+    st.caption(f"{len(rest)} more changed sections are listed here. Open one to see its wording.")
+    labels = [f"Section {section['section_id']} · {section['heading']}" for section in rest]
+    choice = st.selectbox(
+        "More changed sections",
+        labels,
+        index=None,
+        placeholder="Open a changed section",
+        key=f"more-changes-{bill_id}-{previous_version}-{revised_version}",
+    )
+    if choice:
+        render_comparison_section(rest[labels.index(choice)], bill_id, "cmp-more")
+
 summary_points, summary_details = st.columns([1.25, 1], gap="large")
 with summary_points:
     for index, point in enumerate(analysis["summary"]["provisions"][:4]):
@@ -537,32 +579,6 @@ with st.sidebar:
                 )
                 st.markdown(f"[Open the public collection]({document['source_url']})")
     st.caption(revised["notice"])
-
-st.divider()
-st.markdown('<p class="panel-label">Version comparison</p>', unsafe_allow_html=True)
-st.caption(
-    f"{previous['version_label']} ({previous['published']}) → {revised['version_label']} ({revised['published']})"
-)
-st.caption("Sources are available in the sidebar. Deletions are struck through; additions are highlighted.")
-visible = [section for section in analysis["comparison"]["sections"] if section["status"] != "unchanged"]
-st.caption(f"{analysis['comparison']['unchanged_count']} sections unchanged.")
-if not visible:
-    st.info("No substantive text changes between these versions.")
-preview, rest = visible[:6], visible[6:]
-for section in preview:
-    render_comparison_section(section, bill_id, "cmp")
-if rest:
-    st.caption(f"{len(rest)} more changed sections are listed here. Open one to see its wording.")
-    labels = [f"Section {section['section_id']} · {section['heading']}" for section in rest]
-    choice = st.selectbox(
-        "More changed sections",
-        labels,
-        index=None,
-        placeholder="Open a changed section",
-        key=f"more-changes-{bill_id}-{previous_version}-{revised_version}",
-    )
-    if choice:
-        render_comparison_section(rest[labels.index(choice)], bill_id, "cmp-more")
 
 st.divider()
 st.markdown('<p class="panel-label">Ask Legislative AI</p>', unsafe_allow_html=True)

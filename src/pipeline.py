@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from src import store
-from src.compare import apply_explanations, compare_documents
+from src.compare import apply_explanations, compare_documents, operative_changes
 from src.context import build_context_pack
 from src.impact import build_impact
 from src.llm import complete_json, configured, model_name, request_json
@@ -14,7 +14,7 @@ from src.qa import answer_question, is_change_question, retrieve
 from src.summary import apply_summary, build_summary
 
 CACHE_VERSION = "5"
-VIEW_VERSION = "6"
+VIEW_VERSION = "7"
 ROOT = Path(__file__).resolve().parents[1]
 BILLS = ROOT / "data" / "bills"
 DB_PATH = ROOT / "data" / "legislative.db"
@@ -183,8 +183,8 @@ def ingest_public_bill(
     if require_comparison:
         ordered = sorted(documents, key=lambda document: (document.published, document.version))
         if not any(
-            compare_documents(ordered[index], ordered[index + 1])["substantive_changes"]
-            for index in range(len(ordered) - 1)
+            operative_changes(compare_documents(ordered[0], later))
+            for later in ordered[1:]
         ):
             raise ValueError(
                 "GovInfo has multiple versions of this bill, but their text has no substantive changes. "

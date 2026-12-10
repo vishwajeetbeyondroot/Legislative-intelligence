@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.compare import apply_explanations, compare_documents
+from src.compare import apply_explanations, compare_documents, display_pair, revision_pair
 from src.models import Document, Section
 from src.parse import parse_bill
 from src import pipeline, store
@@ -165,6 +165,12 @@ class OfficialBillTests(unittest.TestCase):
 
 
 class ParseTests(unittest.TestCase):
+    def test_enrolled_bill_with_unknown_publication_date_loads(self):
+        path = ROOT / "data" / "bills" / "hr1830-119-enr.txt"
+        document = parse_bill(path.read_text(encoding="utf-8"), path.name)
+        self.assertEqual(document.version, "enr")
+        self.assertEqual(document.published, "Unknown")
+
     def test_sample_bill_keeps_section_ids(self):
         document = load("hr4100-119-ih.txt")
         self.assertEqual(document.bill_id, "hr4100-119")
@@ -278,6 +284,37 @@ class CompareTests(unittest.TestCase):
             },
         )
         self.assertEqual(indexed_change["source"], "llm")
+
+    def test_renumbered_text_is_not_treated_as_a_rewrite(self):
+        previous = mini([section("1", "Action for Dental Health", "Section 340G is amended by striking $13,903,000.")])
+        previous.version = "ih"
+        previous.published = "2025-03-10"
+        revised = mini(
+            [
+                section("1", "Short title", 'This Act may be cited as the "Action for Dental Health Act".'),
+                section("2", "Action for Dental Health", "Section 340G is amended by striking $13,903,000."),
+            ]
+        )
+        revised.version = "eh"
+        revised.published = "2026-07-20"
+        result = compare_documents(previous, revised)
+        by_status = {item["section_id"]: item["status"] for item in result["sections"]}
+        self.assertEqual(by_status["2"], "unchanged")
+        self.assertEqual(by_status["1"], "added")
+        self.assertIsNone(revision_pair([previous, revised]))
+        self.assertEqual(display_pair([previous, revised]), ("ih", "eh"))
+
+        edited = mini(
+            [
+                section("1", "Short title", 'This Act may be cited as the "Action for Dental Health Act".'),
+                section("2", "Action for Dental Health", "Section 340G is amended by striking $15,000,000."),
+            ]
+        )
+        edited.version = "eh"
+        edited.published = "2026-07-20"
+        changed = compare_documents(previous, edited)
+        self.assertEqual(next(item for item in changed["sections"] if item["section_id"] == "2")["status"], "modified")
+        self.assertEqual(revision_pair([previous, edited]), ("ih", "eh"))
 
     def test_payment_bill_drops_the_waiver_and_adds_interest(self):
         result = compare_documents(load("hr118-119-ih.txt"), load("hr118-119-rh.txt"))

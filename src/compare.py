@@ -235,14 +235,122 @@ def _whole(section: Section, status: str) -> dict:
     }
 
 
+_CITATION = re.compile(
+    r"^this (act|joint resolution|resolution|title) may be cited as\b",
+    re.IGNORECASE,
+)
+
+
+def _ratio(previous: Section, revised: Section) -> float:
+    previous_tokens = previous.text.split()[:400]
+    revised_tokens = revised.text.split()[:400]
+    if not previous_tokens and not revised_tokens:
+        return 1.0
+    return difflib.SequenceMatcher(a=previous_tokens, b=revised_tokens).ratio()
+
+
+def _align(previous: list[Section], revised: list[Section]) -> list[tuple[Section | None, Section | None]]:
+    """Pair sections by their wording, so a new section 1 does not rewrite every later section."""
+    used_previous: set[int] = set()
+    used_revised: set[int] = set()
+    pairs: list[tuple[Section | None, Section | None]] = []
+    by_text: dict[str, list[Section]] = {}
+    for section in previous:
+        by_text.setdefault(_norm(section.text), []).append(section)
+    for section in revised:
+        options = [item for item in by_text.get(_norm(section.text), []) if id(item) not in used_previous]
+        if not options:
+            continue
+        same_id = [item for item in options if item.section_id == section.section_id]
+        chosen = same_id[0] if same_id else options[0]
+        used_previous.add(id(chosen))
+        used_revised.add(id(section))
+        pairs.append((chosen, section))
+
+    left_previous = [item for item in previous if id(item) not in used_previous]
+    left_revised = [item for item in revised if id(item) not in used_revised]
+    if left_previous and left_revised and len(left_previous) * len(left_revised) <= 2500:
+        scored = []
+        for old in left_previous:
+            for new in left_revised:
+                ratio = _ratio(old, new)
+                same_id = old.section_id == new.section_id
+                if ratio >= 0.72 or (same_id and ratio >= 0.45):
+                    scored.append((ratio + (0.05 if same_id else 0), id(old), id(new), old, new))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        for _score, old_id, new_id, old, new in scored:
+            if old_id in used_previous or new_id in used_revised:
+                continue
+            used_previous.add(old_id)
+            used_revised.add(new_id)
+            pairs.append((old, new))
+
+    for section in previous:
+        if id(section) not in used_previous:
+            pairs.append((section, None))
+    for section in revised:
+        if id(section) not in used_revised:
+            pairs.append((None, section))
+    pairs.sort(
+        key=lambda item: (
+            0 if item[1] is not None else 1,
+            section_sort_key((item[1] or item[0]).section_id),
+        )
+    )
+    return pairs
+
+
+def _citation_only(text: str) -> bool:
+    compact = " ".join((text or "").split()).strip(" .")
+    return bool(compact) and len(compact) < 240 and bool(_CITATION.match(compact))
+
+
+def operative_changes(comparison: dict) -> list[dict]:
+    """Text changes that are not a short-title citation or a section-number shift."""
+    kept = []
+    for change in comparison.get("substantive_changes") or []:
+        heading = (change.get("heading") or "").lower()
+        quote = change.get("revised_quote") or change.get("previous_quote") or ""
+        if "short title" in heading and _citation_only(quote):
+            continue
+        if change.get("type") in {"addition", "deletion"} and _citation_only(quote):
+            continue
+        kept.append(change)
+    return kept
+
+
+def revision_pair(documents: list[Document]) -> tuple[str, str] | None:
+    """Earliest version against the latest later version whose wording actually changed."""
+    ordered = sorted(documents, key=lambda item: (item.published, item.version))
+    if len(ordered) < 2:
+        return None
+    base = ordered[0]
+    chosen = None
+    for later in ordered[1:]:
+        if operative_changes(compare_documents(base, later)):
+            chosen = (base.version, later.version)
+    return chosen
+
+
+def display_pair(documents: list[Document]) -> tuple[str, str] | None:
+    """Version pair to open: a real wording change, or else any text difference such as a short title."""
+    operative = revision_pair(documents)
+    if operative:
+        return operative
+    ordered = sorted(documents, key=lambda item: (item.published, item.version))
+    if len(ordered) < 2:
+        return None
+    base = ordered[0]
+    chosen = None
+    for later in ordered[1:]:
+        if compare_documents(base, later)["substantive_changes"]:
+            chosen = (base.version, later.version)
+    return chosen
+
+
 def compare_documents(previous: Document, revised: Document) -> dict:
-    previous_map = {section.section_id: section for section in previous.sections}
-    revised_map = {section.section_id: section for section in revised.sections}
-    identifiers = sorted(set(previous_map) | set(revised_map), key=section_sort_key)
     sections = []
-    for section_id in identifiers:
-        old = previous_map.get(section_id)
-        new = revised_map.get(section_id)
+    for old, new in _align(previous.sections, revised.sections):
         if old and new:
             sections.append(_diff_pair(old, new))
         elif new:

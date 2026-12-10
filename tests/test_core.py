@@ -77,6 +77,22 @@ class OfficialBillTests(unittest.TestCase):
         self.assertIn(("eah", "EAH"), requested)
         self.assertEqual(sum(1 for version, _label in requested if version == "ih"), 1)
 
+    def test_house_resolution_does_not_probe_senate_calendar_version(self):
+        from unittest.mock import patch
+
+        from src import govinfo
+
+        requested = []
+
+        def fake_load(package, version, label, congress, kind, number):
+            requested.append(version)
+            return None
+
+        with patch("src.govinfo._load_version", side_effect=fake_load):
+            govinfo.fetch_bill(119, "hres", 1693)
+        self.assertIn("ih", requested)
+        self.assertNotIn("pcs", requested)
+
 
 class ParseTests(unittest.TestCase):
     def test_sample_bill_keeps_section_ids(self):

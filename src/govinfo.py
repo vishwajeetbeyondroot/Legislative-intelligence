@@ -18,6 +18,10 @@ VERSIONS = (
     ("pcs", "Placed on Calendar in Senate"),
 )
 LABELS = dict(VERSIONS)
+HOUSE_VERSIONS = ("ih", "rh", "eh", "enr")
+SENATE_VERSIONS = ("is", "rs", "es", "pcs", "enr")
+HOUSE_KINDS = {"hr", "hjres", "hconres", "hres"}
+SENATE_KINDS = {"s", "sjres", "sconres", "sres"}
 
 
 def package_id(congress: int, kind: str, number: int, version: str) -> str:
@@ -32,15 +36,24 @@ def details_url(package: str) -> str:
     return f"https://www.govinfo.gov/app/details/{package}"
 
 
-def download_xml(package: str, timeout: int = 30) -> bytes | None:
+def download_xml(package: str, timeout: int = 15) -> bytes | None:
     request = urllib.request.Request(xml_url(package), headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = response.read()
-    except urllib.error.HTTPError as exc:
-        if exc.code in {404, 403}:
-            return None
-        raise
+    attempts = (timeout, 30) if timeout < 30 else (timeout,)
+    for index, attempt_timeout in enumerate(attempts):
+        try:
+            with urllib.request.urlopen(request, timeout=attempt_timeout) as response:
+                payload = response.read()
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code in {404, 403}:
+                return None
+            raise
+        except TimeoutError:
+            if index == len(attempts) - 1:
+                raise
+        except urllib.error.URLError as exc:
+            if not isinstance(exc.reason, TimeoutError) or index == len(attempts) - 1:
+                raise
     if b"<bill" not in payload[:8000]:
         return None
     return payload
@@ -56,16 +69,23 @@ def fetch_bill(
     if not re.fullmatch(r"[a-z]+", kind):
         raise ValueError("Bill type must be letters, such as hr or s.")
     notes: list[str] = []
+    timed_out: list[str] = []
     documents: list[Document] = []
     jobs = {}
-    version_specs = list(VERSIONS)
+    if kind in HOUSE_KINDS:
+        candidates = HOUSE_VERSIONS
+    elif kind in SENATE_KINDS:
+        candidates = SENATE_VERSIONS
+    else:
+        candidates = tuple(LABELS)
+    version_specs = [(version, LABELS[version]) for version in candidates]
     known = {version for version, _label in version_specs}
     for version in extra_versions or []:
         cleaned = version.lower().strip()
         if re.fullmatch(r"[a-z]+", cleaned) and cleaned not in known:
             version_specs.append((cleaned, cleaned.upper()))
             known.add(cleaned)
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=min(8, len(version_specs))) as pool:
         for version, label in version_specs:
             package = package_id(congress, kind, number, version)
             jobs[pool.submit(_load_version, package, version, label, congress, kind, number)] = package
@@ -77,14 +97,20 @@ def fetch_bill(
                 if "no publication date" not in str(exc):
                     notes.append(f"{package}: {exc}")
                 continue
+            except TimeoutError:
+                timed_out.append(package)
+                continue
             except Exception as exc:
                 notes.append(f"{package}: {exc}")
                 continue
             if document is not None:
                 documents.append(document)
     documents.sort(key=lambda item: item.published)
-    if not documents and not notes:
-        notes.append("GovInfo has no published XML for that bill number.")
+    if not documents:
+        if timed_out:
+            notes.append("GovInfo timed out while retrieving this bill. Please retry.")
+        elif not notes:
+            notes.append("GovInfo has no published XML for that bill number.")
     return documents, notes
 
 
@@ -169,7 +195,9 @@ def render_store_text(document: Document) -> str:
 
 
 def _sections(root: ET.Element) -> list[Section]:
-    body = _find(root, "legis-body") or root
+    body = _find(root, "legis-body")
+    if body is None:
+        body = root
     found: list[ET.Element] = []
 
     def walk(element: ET.Element, inside: bool) -> None:

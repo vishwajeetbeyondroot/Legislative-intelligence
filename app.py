@@ -272,7 +272,10 @@ with st.sidebar:
     if configured():
         st.caption(f"API key detected. Model: {model_name()}. Model-backed analysis and document Q&A are enabled.")
     else:
-        st.caption("No API key. The demo runs from the loaded text. Set LLM_API_KEY in .env to enable the model.")
+        st.caption(
+            "No API key. The demo runs from the loaded text. Set LLM_API_KEY in .env locally "
+            "or in Streamlit Cloud Secrets when deployed."
+        )
     st.divider()
     st.subheader("Search the workspace")
     workspace_query = st.text_input(

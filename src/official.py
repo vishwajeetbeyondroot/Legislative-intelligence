@@ -59,7 +59,10 @@ def search_official_bills(
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if exc.code in {403, 429} and key == "DEMO_KEY":
-            raise ValueError("GovInfo DEMO_KEY is rate-limited. Set GOVINFO_API_KEY in .env and retry.") from exc
+            raise ValueError(
+                "GovInfo DEMO_KEY is rate-limited. Set GOVINFO_API_KEY in the server environment "
+                "(Streamlit Cloud: App settings > Secrets) and retry."
+            ) from exc
         raise ValueError(f"GovInfo search failed with HTTP {exc.code}.") from exc
     except urllib.error.URLError as exc:
         raise ValueError("GovInfo search is temporarily unreachable.") from exc
